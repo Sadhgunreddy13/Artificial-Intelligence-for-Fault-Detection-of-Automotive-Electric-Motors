@@ -1,0 +1,1343 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>AcoustiSense — Motor Fault Diagnostics</title>
+<link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Mono:wght@300;400;500&family=Outfit:wght@300;400;600;700&display=swap" rel="stylesheet"/>
+<style>
+/* ── CSS Variables ── */
+:root{
+  --bg:#080c10;
+  --surface:#0e1419;
+  --card:#131b22;
+  --border:#1e2d3d;
+  --accent:#00d4ff;
+  --accent2:#ff6b35;
+  --accent3:#39ff14;
+  --text:#e8f4f8;
+  --muted:#4a6572;
+  --danger:#ff3b5c;
+  --warning:#ffb800;
+  --success:#00d98b;
+  --font-display:'Bebas Neue',sans-serif;
+  --font-body:'Outfit',sans-serif;
+  --font-mono:'DM Mono',monospace;
+}
+
+*{margin:0;padding:0;box-sizing:border-box;}
+
+body{
+  background:var(--bg);
+  color:var(--text);
+  font-family:var(--font-body);
+  min-height:100vh;
+  overflow-x:hidden;
+}
+
+/* Grid noise texture */
+body::before{
+  content:'';
+  position:fixed;inset:0;
+  background-image:
+    linear-gradient(rgba(0,212,255,0.03) 1px,transparent 1px),
+    linear-gradient(90deg,rgba(0,212,255,0.03) 1px,transparent 1px);
+  background-size:40px 40px;
+  pointer-events:none;z-index:0;
+}
+
+/* ── Animations ── */
+@keyframes pulse-ring{0%{transform:scale(1);opacity:.8}70%{transform:scale(1.4);opacity:0}100%{transform:scale(1.4);opacity:0}}
+@keyframes scanline{0%{transform:translateY(-100%)}100%{transform:translateY(100vh)}}
+@keyframes fadeUp{from{opacity:0;transform:translateY(20px)}to{opacity:1;transform:translateY(0)}}
+@keyframes shimmer{0%{background-position:-200% 0}100%{background-position:200% 0}}
+@keyframes waveAnim{0%,100%{transform:scaleY(1)}50%{transform:scaleY(1.8)}}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:0.3}}
+
+/* Scanline effect */
+.scanline{
+  position:fixed;top:0;left:0;right:0;height:2px;
+  background:linear-gradient(90deg,transparent,rgba(0,212,255,0.4),transparent);
+  animation:scanline 4s linear infinite;
+  pointer-events:none;z-index:999;
+}
+
+/* ── Layout ── */
+#app{position:relative;z-index:1;}
+
+/* ── NAV ── */
+nav{
+  display:flex;align-items:center;justify-content:space-between;
+  padding:16px 40px;
+  background:rgba(8,12,16,0.9);
+  border-bottom:1px solid var(--border);
+  backdrop-filter:blur(20px);
+  position:sticky;top:0;z-index:100;
+}
+
+.nav-brand{
+  display:flex;align-items:center;gap:12px;
+}
+.nav-logo{
+  width:36px;height:36px;
+  background:linear-gradient(135deg,var(--accent),#0088aa);
+  border-radius:8px;
+  display:flex;align-items:center;justify-content:center;
+  font-size:18px;
+}
+.nav-title{
+  font-family:var(--font-display);
+  font-size:28px;
+  letter-spacing:2px;
+  background:linear-gradient(90deg,var(--accent),#88eeff);
+  -webkit-background-clip:text;-webkit-text-fill-color:transparent;
+}
+.nav-subtitle{
+  font-family:var(--font-mono);
+  font-size:10px;color:var(--muted);
+  letter-spacing:3px;text-transform:uppercase;margin-top:-4px;
+}
+
+.nav-status{
+  display:flex;align-items:center;gap:8px;
+  font-family:var(--font-mono);font-size:11px;color:var(--muted);
+}
+.status-dot{
+  width:8px;height:8px;border-radius:50%;
+  background:var(--success);
+  box-shadow:0 0 8px var(--success);
+  animation:blink 2s infinite;
+}
+
+.nav-user{
+  display:flex;align-items:center;gap:16px;
+}
+.user-badge{
+  background:var(--card);
+  border:1px solid var(--border);
+  border-radius:20px;
+  padding:6px 14px;
+  font-size:13px;
+  display:flex;align-items:center;gap:8px;
+}
+.role-tag{
+  font-size:9px;
+  padding:2px 6px;
+  border-radius:4px;
+  font-family:var(--font-mono);
+  letter-spacing:1px;
+}
+.role-admin{background:rgba(255,107,53,0.2);color:var(--accent2);border:1px solid var(--accent2);}
+.role-user{background:rgba(0,212,255,0.1);color:var(--accent);border:1px solid rgba(0,212,255,0.3);}
+
+.btn-logout{
+  background:transparent;
+  border:1px solid var(--danger);
+  color:var(--danger);
+  padding:6px 14px;
+  border-radius:6px;
+  cursor:pointer;
+  font-size:12px;
+  font-family:var(--font-mono);
+  transition:all .2s;
+}
+.btn-logout:hover{background:var(--danger);color:#fff;}
+
+/* ── PAGES ── */
+.page{display:none;animation:fadeUp .4s ease;}
+.page.active{display:block;}
+
+/* ── AUTH PAGE ── */
+#auth-page{
+  min-height:100vh;
+  display:flex;align-items:center;justify-content:center;
+  padding:40px;
+}
+
+.auth-container{
+  display:grid;grid-template-columns:1fr 1fr;
+  gap:60px;align-items:center;
+  max-width:1100px;width:100%;
+}
+
+.auth-hero{
+  animation:fadeUp .6s ease;
+}
+.auth-eyebrow{
+  font-family:var(--font-mono);
+  font-size:11px;letter-spacing:4px;
+  color:var(--accent);
+  text-transform:uppercase;margin-bottom:16px;
+}
+.auth-headline{
+  font-family:var(--font-display);
+  font-size:72px;line-height:.95;
+  margin-bottom:20px;
+}
+.auth-headline span{color:var(--accent);}
+.auth-desc{
+  color:var(--muted);line-height:1.7;
+  font-size:15px;margin-bottom:32px;
+}
+
+.feature-list{display:flex;flex-direction:column;gap:12px;}
+.feature-item{
+  display:flex;align-items:center;gap:12px;
+  font-size:14px;color:#8aa0b0;
+}
+.feature-icon{
+  width:32px;height:32px;border-radius:8px;
+  background:rgba(0,212,255,0.1);
+  border:1px solid rgba(0,212,255,0.2);
+  display:flex;align-items:center;justify-content:center;
+  font-size:14px;flex-shrink:0;
+}
+
+.auth-card{
+  background:var(--card);
+  border:1px solid var(--border);
+  border-radius:16px;
+  padding:40px;
+  animation:fadeUp .8s ease;
+}
+
+.auth-tabs{
+  display:flex;gap:0;
+  background:var(--surface);
+  border-radius:10px;padding:4px;
+  margin-bottom:32px;
+}
+.auth-tab{
+  flex:1;padding:10px;text-align:center;
+  border-radius:7px;cursor:pointer;
+  font-size:13px;font-weight:600;
+  transition:all .2s;color:var(--muted);
+  border:none;background:transparent;
+}
+.auth-tab.active{
+  background:var(--bg);
+  color:var(--text);
+  box-shadow:0 2px 8px rgba(0,0,0,0.4);
+}
+
+.form-group{margin-bottom:20px;}
+.form-label{
+  display:block;
+  font-size:11px;letter-spacing:2px;
+  font-family:var(--font-mono);
+  color:var(--muted);
+  text-transform:uppercase;margin-bottom:8px;
+}
+.form-input{
+  width:100%;
+  background:var(--surface);
+  border:1px solid var(--border);
+  border-radius:8px;
+  padding:12px 16px;
+  color:var(--text);
+  font-size:14px;
+  font-family:var(--font-body);
+  transition:border-color .2s;outline:none;
+}
+.form-input:focus{border-color:var(--accent);}
+
+.role-selector{
+  display:flex;gap:8px;margin-bottom:24px;
+}
+.role-btn{
+  flex:1;padding:10px;
+  border:1px solid var(--border);
+  border-radius:8px;background:var(--surface);
+  color:var(--muted);cursor:pointer;font-size:13px;
+  transition:all .2s;
+}
+.role-btn.active{
+  border-color:var(--accent);
+  background:rgba(0,212,255,0.08);
+  color:var(--accent);
+}
+
+.btn-primary{
+  width:100%;padding:14px;
+  background:linear-gradient(135deg,var(--accent),#0088aa);
+  border:none;border-radius:8px;
+  color:#000;font-weight:700;font-size:15px;
+  cursor:pointer;transition:all .2s;
+  font-family:var(--font-body);
+  position:relative;overflow:hidden;
+}
+.btn-primary::after{
+  content:'';position:absolute;inset:0;
+  background:linear-gradient(90deg,transparent,rgba(255,255,255,0.2),transparent);
+  transform:translateX(-100%);transition:transform .4s;
+}
+.btn-primary:hover::after{transform:translateX(100%);}
+.btn-primary:hover{transform:translateY(-1px);box-shadow:0 8px 24px rgba(0,212,255,0.3);}
+
+/* ── DASHBOARD ── */
+#dashboard{padding:32px 40px;}
+
+.dash-header{
+  display:flex;align-items:center;justify-content:space-between;
+  margin-bottom:32px;
+}
+.dash-title{
+  font-family:var(--font-display);
+  font-size:36px;letter-spacing:2px;
+}
+.dash-subtitle{font-size:13px;color:var(--muted);margin-top:4px;}
+
+/* Stats row */
+.stats-row{
+  display:grid;grid-template-columns:repeat(4,1fr);
+  gap:16px;margin-bottom:32px;
+}
+.stat-card{
+  background:var(--card);
+  border:1px solid var(--border);
+  border-radius:12px;padding:20px 24px;
+  position:relative;overflow:hidden;
+  transition:border-color .2s;
+}
+.stat-card:hover{border-color:var(--accent);}
+.stat-card::before{
+  content:'';position:absolute;
+  top:0;left:0;right:0;height:2px;
+  background:linear-gradient(90deg,var(--accent),transparent);
+}
+.stat-value{
+  font-family:var(--font-display);
+  font-size:40px;letter-spacing:1px;
+  color:var(--accent);
+}
+.stat-label{
+  font-size:11px;color:var(--muted);
+  font-family:var(--font-mono);
+  letter-spacing:2px;text-transform:uppercase;
+  margin-top:4px;
+}
+
+/* Main grid */
+.main-grid{
+  display:grid;grid-template-columns:1fr 380px;
+  gap:24px;
+}
+
+.panel{
+  background:var(--card);
+  border:1px solid var(--border);
+  border-radius:14px;
+  overflow:hidden;
+}
+.panel-header{
+  padding:18px 24px;
+  border-bottom:1px solid var(--border);
+  display:flex;align-items:center;justify-content:space-between;
+}
+.panel-title{
+  font-size:13px;font-weight:600;
+  letter-spacing:1px;text-transform:uppercase;
+  font-family:var(--font-mono);
+  color:var(--accent);
+}
+.panel-body{padding:24px;}
+
+/* Upload zone */
+.upload-zone{
+  border:2px dashed var(--border);
+  border-radius:12px;
+  padding:48px 32px;
+  text-align:center;
+  cursor:pointer;
+  transition:all .3s;
+  position:relative;
+}
+.upload-zone:hover,.upload-zone.drag{
+  border-color:var(--accent);
+  background:rgba(0,212,255,0.04);
+}
+.upload-icon{font-size:48px;margin-bottom:16px;display:block;}
+.upload-title{font-size:18px;font-weight:600;margin-bottom:8px;}
+.upload-sub{font-size:13px;color:var(--muted);}
+.upload-formats{
+  display:flex;gap:8px;justify-content:center;margin-top:16px;
+}
+.format-tag{
+  background:rgba(0,212,255,0.08);
+  border:1px solid rgba(0,212,255,0.2);
+  color:var(--accent);
+  font-size:10px;padding:3px 8px;border-radius:4px;
+  font-family:var(--font-mono);letter-spacing:1px;
+}
+
+#fileInput{display:none;}
+
+/* Analysis result */
+.result-box{
+  background:var(--surface);
+  border:1px solid var(--border);
+  border-radius:12px;
+  padding:24px;
+  margin-top:20px;
+  display:none;
+}
+.result-box.show{display:block;animation:fadeUp .4s ease;}
+
+.result-fault{
+  font-family:var(--font-display);
+  font-size:36px;
+  letter-spacing:1px;
+  margin-bottom:4px;
+}
+.result-fault.fault{color:var(--danger);}
+.result-fault.normal{color:var(--success);}
+.result-fault.warning{color:var(--warning);}
+
+.confidence-bar-wrap{margin:16px 0;}
+.conf-label{
+  display:flex;justify-content:space-between;
+  font-size:11px;color:var(--muted);
+  font-family:var(--font-mono);margin-bottom:6px;
+}
+.conf-track{
+  height:6px;background:var(--border);border-radius:3px;overflow:hidden;
+}
+.conf-fill{
+  height:100%;border-radius:3px;
+  background:linear-gradient(90deg,var(--accent),var(--accent3));
+  transition:width 1s ease;
+  width:0;
+}
+
+/* Waveform */
+.waveform-canvas{
+  width:100%;height:80px;
+  background:var(--surface);
+  border-radius:8px;margin-top:16px;
+}
+
+/* Class probs */
+.prob-list{margin-top:16px;}
+.prob-item{margin-bottom:10px;}
+.prob-name{font-size:12px;color:var(--muted);margin-bottom:4px;font-family:var(--font-mono);}
+.prob-bar-wrap{display:flex;align-items:center;gap:10px;}
+.prob-bar{
+  flex:1;height:4px;background:var(--border);border-radius:2px;overflow:hidden;
+}
+.prob-bar-fill{height:100%;border-radius:2px;background:var(--accent);transition:width .8s ease;width:0;}
+.prob-val{font-size:11px;color:var(--muted);font-family:var(--font-mono);width:42px;text-align:right;}
+
+/* AI Chat */
+.chat-messages{
+  height:300px;overflow-y:auto;
+  display:flex;flex-direction:column;gap:12px;
+  padding-right:4px;
+}
+.chat-messages::-webkit-scrollbar{width:4px;}
+.chat-messages::-webkit-scrollbar-track{background:var(--surface);}
+.chat-messages::-webkit-scrollbar-thumb{background:var(--border);border-radius:2px;}
+
+.chat-msg{
+  display:flex;gap:10px;
+  animation:fadeUp .3s ease;
+}
+.chat-msg.user{flex-direction:row-reverse;}
+.chat-avatar{
+  width:32px;height:32px;border-radius:8px;
+  display:flex;align-items:center;justify-content:center;
+  font-size:14px;flex-shrink:0;
+}
+.chat-avatar.bot{background:rgba(0,212,255,0.15);border:1px solid rgba(0,212,255,0.3);}
+.chat-avatar.user-av{background:rgba(255,107,53,0.15);border:1px solid rgba(255,107,53,0.3);}
+.chat-bubble{
+  max-width:230px;padding:10px 14px;
+  border-radius:10px;font-size:13px;line-height:1.6;
+}
+.chat-msg.bot .chat-bubble{
+  background:var(--surface);border:1px solid var(--border);
+  border-top-left-radius:2px;
+}
+.chat-msg.user .chat-bubble{
+  background:rgba(0,212,255,0.1);border:1px solid rgba(0,212,255,0.2);
+  border-top-right-radius:2px;
+}
+
+.chat-input-row{
+  display:flex;gap:8px;margin-top:12px;
+}
+.chat-input{
+  flex:1;background:var(--surface);
+  border:1px solid var(--border);
+  border-radius:8px;padding:10px 14px;
+  color:var(--text);font-size:13px;
+  font-family:var(--font-body);outline:none;
+}
+.chat-input:focus{border-color:var(--accent);}
+.btn-send{
+  background:var(--accent);border:none;
+  border-radius:8px;padding:10px 16px;
+  cursor:pointer;font-size:16px;
+  transition:all .2s;
+}
+.btn-send:hover{background:#00a8cc;}
+
+/* History table */
+.history-table{width:100%;border-collapse:collapse;font-size:13px;}
+.history-table th{
+  text-align:left;
+  font-family:var(--font-mono);font-size:10px;
+  letter-spacing:2px;text-transform:uppercase;
+  color:var(--muted);padding:8px 12px;
+  border-bottom:1px solid var(--border);
+}
+.history-table td{
+  padding:10px 12px;
+  border-bottom:1px solid rgba(30,45,61,0.5);
+}
+.history-table tr:hover td{background:rgba(0,212,255,0.03);}
+
+.badge{
+  padding:3px 8px;border-radius:4px;
+  font-size:10px;font-family:var(--font-mono);
+  letter-spacing:1px;
+}
+.badge-fault{background:rgba(255,59,92,0.15);color:var(--danger);border:1px solid rgba(255,59,92,0.3);}
+.badge-normal{background:rgba(0,217,139,0.15);color:var(--success);border:1px solid rgba(0,217,139,0.3);}
+.badge-warning{background:rgba(255,184,0,0.15);color:var(--warning);border:1px solid rgba(255,184,0,0.3);}
+
+/* Admin panels */
+.model-cards{display:flex;flex-direction:column;gap:12px;}
+.model-card{
+  background:var(--surface);
+  border:1px solid var(--border);
+  border-radius:10px;padding:16px 20px;
+  display:flex;align-items:center;justify-content:space-between;
+  cursor:pointer;transition:all .2s;
+}
+.model-card:hover{border-color:var(--accent);}
+.model-card.training{border-color:var(--warning);}
+.model-card.trained{border-color:var(--success);}
+.model-name{font-weight:600;font-size:14px;}
+.model-desc{font-size:12px;color:var(--muted);margin-top:2px;font-family:var(--font-mono);}
+.model-acc{
+  font-family:var(--font-display);
+  font-size:28px;color:var(--accent3);
+}
+
+.btn-train{
+  background:rgba(57,255,20,0.1);
+  border:1px solid rgba(57,255,20,0.3);
+  color:var(--accent3);
+  padding:8px 16px;border-radius:6px;
+  cursor:pointer;font-size:12px;
+  font-family:var(--font-mono);
+  transition:all .2s;
+}
+.btn-train:hover{background:rgba(57,255,20,0.2);}
+.btn-train:disabled{opacity:.4;cursor:not-allowed;}
+
+/* Loading spinner */
+.spinner{
+  display:inline-block;
+  width:20px;height:20px;
+  border:2px solid var(--border);
+  border-top-color:var(--accent);
+  border-radius:50%;
+  animation:spin .8s linear infinite;
+}
+
+/* Toast */
+.toast{
+  position:fixed;bottom:24px;right:24px;
+  background:var(--card);border:1px solid var(--border);
+  border-radius:10px;padding:14px 20px;
+  font-size:14px;z-index:1000;
+  transform:translateY(80px);opacity:0;
+  transition:all .3s;
+  display:flex;align-items:center;gap:10px;
+}
+.toast.show{transform:translateY(0);opacity:1;}
+.toast.success{border-color:var(--success);}
+.toast.error{border-color:var(--danger);}
+
+/* Meter rings */
+.metric-ring{
+  display:flex;flex-direction:column;align-items:center;gap:6px;
+}
+.ring-svg{transform:rotate(-90deg);}
+.ring-track{fill:none;stroke:var(--border);stroke-width:8;}
+.ring-fill{fill:none;stroke-width:8;stroke-linecap:round;
+  transition:stroke-dashoffset 1s ease;}
+.ring-label{font-family:var(--font-display);font-size:22px;text-anchor:middle;dominant-baseline:middle;}
+.ring-sub{font-size:11px;color:var(--muted);font-family:var(--font-mono);letter-spacing:1px;}
+
+.metrics-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:20px;padding:8px 0;}
+
+/* ── Responsive ── */
+@media(max-width:900px){
+  .auth-container,.main-grid{grid-template-columns:1fr;}
+  .stats-row{grid-template-columns:repeat(2,1fr);}
+  nav{padding:14px 20px;}
+  #dashboard{padding:20px;}
+}
+</style>
+</head>
+<body>
+<div class="scanline"></div>
+<div id="app">
+
+<!-- NAV -->
+<nav id="navbar" style="display:none">
+  <div class="nav-brand">
+    <div class="nav-logo">⚡</div>
+    <div>
+      <div class="nav-title">ACOUSTISENSE</div>
+      <div class="nav-subtitle">Motor Fault Diagnostics</div>
+    </div>
+  </div>
+  <div class="nav-status">
+    <div class="status-dot"></div>
+    <span id="navStatus">SYSTEM ONLINE</span>
+  </div>
+  <div class="nav-user">
+    <div class="user-badge">
+      <span id="navUsername">—</span>
+      <span class="role-tag role-user" id="navRoleTag">USER</span>
+    </div>
+    <button class="btn-logout" onclick="doLogout()">LOGOUT</button>
+  </div>
+</nav>
+
+<!-- ── AUTH PAGE ── -->
+<div class="page active" id="auth-page">
+  <div class="auth-container">
+    <div class="auth-hero">
+      <div class="auth-eyebrow">Deep Acoustic Analysis</div>
+      <h1 class="auth-headline">MOTOR<br>FAULT<br><span>DETECT</span></h1>
+      <p class="auth-desc">AI-powered real-time fault diagnosis using WavLM deep acoustic features. Identify bearing faults, rotor imbalance, and stator issues before they become failures.</p>
+      <div class="feature-list">
+        <div class="feature-item"><div class="feature-icon">🎙️</div>Upload .wav audio, get instant diagnosis</div>
+        <div class="feature-item"><div class="feature-icon">🧠</div>WavLM + HistGradientBoosting (~97% accuracy)</div>
+        <div class="feature-item"><div class="feature-icon">📊</div>ROC curves, confusion matrices, confidence scores</div>
+        <div class="feature-item"><div class="feature-icon">🤖</div>Built-in AI assistant for error explanation</div>
+      </div>
+    </div>
+
+    <div class="auth-card">
+      <div class="auth-tabs">
+        <button class="auth-tab active" onclick="switchAuthMode('login',this)">LOGIN</button>
+        <button class="auth-tab" onclick="switchAuthMode('signup',this)">SIGN UP</button>
+      </div>
+
+      <div id="auth-login">
+        <div style="margin-bottom:20px">
+          <div class="form-label">Role</div>
+          <div class="role-selector">
+            <button class="role-btn active" id="loginRoleAdmin" onclick="selectRole('login','Admin')">👤 Admin</button>
+            <button class="role-btn" id="loginRoleUser" onclick="selectRole('login','User')">🔧 User</button>
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Username</label>
+          <input class="form-input" id="loginUser" placeholder="Enter username" type="text"/>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Password</label>
+          <input class="form-input" id="loginPass" placeholder="••••••••" type="password" onkeydown="if(event.key==='Enter')doLogin()"/>
+        </div>
+        <button class="btn-primary" onclick="doLogin()">ACCESS SYSTEM</button>
+      </div>
+
+      <div id="auth-signup" style="display:none">
+        <div style="margin-bottom:20px">
+          <div class="form-label">Role</div>
+          <div class="role-selector">
+            <button class="role-btn active" id="signupRoleAdmin" onclick="selectRole('signup','Admin')">👤 Admin</button>
+            <button class="role-btn" id="signupRoleUser" onclick="selectRole('signup','User')">🔧 User</button>
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Username</label>
+          <input class="form-input" id="signupUser" placeholder="Choose username" type="text"/>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Password</label>
+          <input class="form-input" id="signupPass" placeholder="••••••••" type="password"/>
+        </div>
+        <button class="btn-primary" onclick="doSignup()">CREATE ACCOUNT</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ── USER DASHBOARD ── -->
+<div class="page" id="user-dashboard">
+  <div id="dashboard">
+    <div class="dash-header">
+      <div>
+        <div class="dash-title">DIAGNOSTICS CONSOLE</div>
+        <div class="dash-subtitle">Upload motor audio · Get instant fault analysis</div>
+      </div>
+    </div>
+
+    <div class="stats-row">
+      <div class="stat-card">
+        <div class="stat-value" id="statTotal">0</div>
+        <div class="stat-label">Total Analyses</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-value" style="color:var(--danger)" id="statFaults">0</div>
+        <div class="stat-label">Faults Detected</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-value" style="color:var(--success)" id="statNormal">0</div>
+        <div class="stat-label">Normal Readings</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-value" style="color:var(--accent3)" id="statAccuracy">97.3%</div>
+        <div class="stat-label">Model Accuracy</div>
+      </div>
+    </div>
+
+    <div class="main-grid">
+      <!-- Left column -->
+      <div style="display:flex;flex-direction:column;gap:20px;">
+
+        <!-- Upload panel -->
+        <div class="panel">
+          <div class="panel-header">
+            <span class="panel-title">⚡ Audio Analysis</span>
+            <span style="font-size:12px;color:var(--muted);font-family:var(--font-mono)">HistGB Model · WavLM Features</span>
+          </div>
+          <div class="panel-body">
+            <div class="upload-zone" id="uploadZone"
+              onclick="document.getElementById('fileInput').click()"
+              ondragover="event.preventDefault();this.classList.add('drag')"
+              ondragleave="this.classList.remove('drag')"
+              ondrop="handleDrop(event)">
+              <span class="upload-icon">🎵</span>
+              <div class="upload-title">Drop motor audio here</div>
+              <div class="upload-sub">Click to browse or drag & drop your .wav file</div>
+              <div class="upload-formats">
+                <span class="format-tag">WAV</span>
+                <span class="format-tag">16kHz</span>
+                <span class="format-tag">MONO</span>
+              </div>
+            </div>
+            <input type="file" id="fileInput" accept=".wav" onchange="handleFile(event)"/>
+
+            <div id="resultBox" class="result-box">
+              <div style="display:flex;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;gap:12px;">
+                <div>
+                  <div style="font-size:11px;color:var(--muted);font-family:var(--font-mono);letter-spacing:2px;margin-bottom:6px;">DIAGNOSIS</div>
+                  <div class="result-fault" id="resultLabel">—</div>
+                  <div style="font-size:13px;color:var(--muted);margin-top:4px;" id="resultTime">—</div>
+                </div>
+                <div style="text-align:center;">
+                  <svg class="ring-svg" width="90" height="90" viewBox="0 0 90 90">
+                    <circle class="ring-track" cx="45" cy="45" r="36"/>
+                    <circle class="ring-fill" id="confRing" cx="45" cy="45" r="36"
+                      stroke="var(--accent3)"
+                      stroke-dasharray="226" stroke-dashoffset="226"/>
+                    <text class="ring-label" x="45" y="45" fill="var(--text)" font-family="'Bebas Neue'" font-size="18" id="confText">—</text>
+                  </svg>
+                  <div class="ring-sub">CONFIDENCE</div>
+                </div>
+              </div>
+              <canvas class="waveform-canvas" id="waveformCanvas"></canvas>
+              <div class="prob-list" id="probList"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- History panel -->
+        <div class="panel">
+          <div class="panel-header">
+            <span class="panel-title">📋 Analysis History</span>
+            <button onclick="loadHistory()" style="font-size:11px;color:var(--accent);background:transparent;border:none;cursor:pointer;font-family:var(--font-mono);">REFRESH ↻</button>
+          </div>
+          <div class="panel-body" style="padding:0;">
+            <div style="overflow-x:auto;">
+              <table class="history-table">
+                <thead>
+                  <tr>
+                    <th>File</th><th>Result</th><th>Confidence</th><th>Time</th>
+                  </tr>
+                </thead>
+                <tbody id="historyBody">
+                  <tr><td colspan="4" style="text-align:center;color:var(--muted);padding:24px;">No analyses yet</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right column: AI Assistant -->
+      <div style="display:flex;flex-direction:column;gap:20px;">
+        <div class="panel" style="flex:1;">
+          <div class="panel-header">
+            <span class="panel-title">🤖 AI Assistant</span>
+            <span style="font-size:10px;color:var(--success);font-family:var(--font-mono);">ONLINE</span>
+          </div>
+          <div class="panel-body">
+            <div class="chat-messages" id="chatMessages">
+              <div class="chat-msg bot">
+                <div class="chat-avatar bot">🤖</div>
+                <div class="chat-bubble">Hello! I can explain fault types, confidence scores, model details, and common errors. What would you like to know?</div>
+              </div>
+            </div>
+            <div class="chat-input-row">
+              <input class="chat-input" id="chatInput" placeholder="Ask about faults, errors, models…" onkeydown="if(event.key==='Enter')sendChat()"/>
+              <button class="btn-send" onclick="sendChat()">➤</button>
+            </div>
+            <div style="margin-top:12px;display:flex;flex-wrap:wrap;gap:6px;">
+              <button onclick="quickChat('What is bearing fault?')" style="font-size:10px;padding:4px 10px;background:rgba(0,212,255,0.07);border:1px solid rgba(0,212,255,0.2);color:var(--accent);border-radius:12px;cursor:pointer;">Bearing fault?</button>
+              <button onclick="quickChat('Why is confidence low?')" style="font-size:10px;padding:4px 10px;background:rgba(0,212,255,0.07);border:1px solid rgba(0,212,255,0.2);color:var(--accent);border-radius:12px;cursor:pointer;">Low confidence?</button>
+              <button onclick="quickChat('How to upload audio?')" style="font-size:10px;padding:4px 10px;background:rgba(0,212,255,0.07);border:1px solid rgba(0,212,255,0.2);color:var(--accent);border-radius:12px;cursor:pointer;">Upload guide</button>
+              <button onclick="quickChat('Common errors')" style="font-size:10px;padding:4px 10px;background:rgba(0,212,255,0.07);border:1px solid rgba(0,212,255,0.2);color:var(--accent);border-radius:12px;cursor:pointer;">Common errors</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ── ADMIN DASHBOARD ── -->
+<div class="page" id="admin-dashboard">
+  <div id="dashboard">
+    <div class="dash-header">
+      <div>
+        <div class="dash-title">ADMIN CONSOLE</div>
+        <div class="dash-subtitle">Dataset management · Model training · System analytics</div>
+      </div>
+    </div>
+
+    <div class="stats-row">
+      <div class="stat-card">
+        <div class="stat-value" id="adminStatUsers">—</div>
+        <div class="stat-label">Registered Users</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-value" id="adminStatPreds">—</div>
+        <div class="stat-label">Total Predictions</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-value" id="adminStatModels" style="color:var(--accent3)">—</div>
+        <div class="stat-label">Trained Models</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-value" style="color:var(--success)">LIVE</div>
+        <div class="stat-label">System Status</div>
+      </div>
+    </div>
+
+    <div class="main-grid">
+      <div style="display:flex;flex-direction:column;gap:20px;">
+
+        <!-- Dataset upload -->
+        <div class="panel">
+          <div class="panel-header">
+            <span class="panel-title">📁 Dataset Management</span>
+          </div>
+          <div class="panel-body">
+            <div class="upload-zone" onclick="document.getElementById('datasetInput').click()" style="padding:32px;">
+              <span class="upload-icon">📂</span>
+              <div class="upload-title">Upload Dataset Folder</div>
+              <div class="upload-sub">Select all .wav files (organised by class folder)</div>
+            </div>
+            <input type="file" id="datasetInput" accept=".wav" multiple style="display:none" onchange="uploadDataset(event)"/>
+            <div id="datasetInfo" style="margin-top:16px;display:none;"></div>
+          </div>
+        </div>
+
+        <!-- Prediction history (admin sees all) -->
+        <div class="panel">
+          <div class="panel-header">
+            <span class="panel-title">📋 All Predictions</span>
+            <button onclick="loadAdminHistory()" style="font-size:11px;color:var(--accent);background:transparent;border:none;cursor:pointer;font-family:var(--font-mono);">REFRESH ↻</button>
+          </div>
+          <div class="panel-body" style="padding:0;">
+            <div style="overflow-x:auto;">
+              <table class="history-table">
+                <thead>
+                  <tr><th>User</th><th>File</th><th>Result</th><th>Confidence</th><th>Time</th></tr>
+                </thead>
+                <tbody id="adminHistoryBody">
+                  <tr><td colspan="5" style="text-align:center;color:var(--muted);padding:24px;">No predictions yet</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right: model training + metrics -->
+      <div style="display:flex;flex-direction:column;gap:20px;">
+        <div class="panel">
+          <div class="panel-header">
+            <span class="panel-title">🧠 Model Training</span>
+          </div>
+          <div class="panel-body">
+            <div class="model-cards" id="modelCards">
+              <div class="model-card" id="cardHistGB">
+                <div>
+                  <div class="model-name">HistGradientBoosting</div>
+                  <div class="model-desc">PROPOSED · WavLM features</div>
+                </div>
+                <div style="display:flex;align-items:center;gap:12px;">
+                  <div class="model-acc" id="accHistGB">97.3%</div>
+                  <button class="btn-train" id="btnHistGB" onclick="trainModel('HistGB')">TRAIN</button>
+                </div>
+              </div>
+              <div class="model-card" id="cardCatBoost">
+                <div>
+                  <div class="model-name">CatBoost</div>
+                  <div class="model-desc">Baseline comparison</div>
+                </div>
+                <div style="display:flex;align-items:center;gap:12px;">
+                  <div class="model-acc" id="accCatBoost">94.2%</div>
+                  <button class="btn-train" id="btnCatBoost" onclick="trainModel('CatBoost')">TRAIN</button>
+                </div>
+              </div>
+              <div class="model-card" id="cardDecisionTree">
+                <div>
+                  <div class="model-name">Decision Tree</div>
+                  <div class="model-desc">Interpretable baseline</div>
+                </div>
+                <div style="display:flex;align-items:center;gap:12px;">
+                  <div class="model-acc" id="accDecisionTree">87.5%</div>
+                  <button class="btn-train" id="btnDecisionTree" onclick="trainModel('DecisionTree')">TRAIN</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Metrics panel -->
+        <div class="panel" id="metricsPanel" style="display:none;">
+          <div class="panel-header">
+            <span class="panel-title" id="metricsPanelTitle">📈 Training Metrics</span>
+          </div>
+          <div class="panel-body">
+            <div class="metrics-grid" id="metricsGrid"></div>
+          </div>
+        </div>
+
+        <!-- AI Assistant (admin) -->
+        <div class="panel">
+          <div class="panel-header">
+            <span class="panel-title">🤖 AI Assistant</span>
+            <span style="font-size:10px;color:var(--success);font-family:var(--font-mono);">ONLINE</span>
+          </div>
+          <div class="panel-body">
+            <div class="chat-messages" id="adminChatMessages" style="height:200px;">
+              <div class="chat-msg bot">
+                <div class="chat-avatar bot">🤖</div>
+                <div class="chat-bubble">Admin assistant ready. Ask about model performance, training errors, or dataset requirements.</div>
+              </div>
+            </div>
+            <div class="chat-input-row">
+              <input class="chat-input" id="adminChatInput" placeholder="Ask about model accuracy, training…" onkeydown="if(event.key==='Enter')sendAdminChat()"/>
+              <button class="btn-send" onclick="sendAdminChat()">➤</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+</div><!-- #app -->
+
+<!-- Toast -->
+<div class="toast" id="toast">
+  <span id="toastIcon">✓</span>
+  <span id="toastMsg">Done</span>
+</div>
+
+<script>
+/* ── State ── */
+let currentRole = 'Admin';
+let currentAuthMode = 'login';
+let loginSelectedRole = 'Admin';
+let signupSelectedRole = 'Admin';
+
+/* ── Utilities ── */
+function showToast(msg, type='success'){
+  const t=document.getElementById('toast');
+  const icon=document.getElementById('toastIcon');
+  const m=document.getElementById('toastMsg');
+  icon.textContent = type==='error'?'✕':'✓';
+  m.textContent = msg;
+  t.className='toast show '+(type==='error'?'error':'success');
+  setTimeout(()=>t.className='toast',3000);
+}
+
+async function api(endpoint, options={}){
+  const res = await fetch(endpoint, {
+    headers:{'Content-Type':'application/json'},
+    credentials:'include',
+    ...options
+  });
+  return res.json();
+}
+
+function showPage(id){
+  document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));
+  document.getElementById(id).classList.add('active');
+}
+
+/* ── Auth ── */
+function switchAuthMode(mode, btn){
+  currentAuthMode = mode;
+  document.querySelectorAll('.auth-tab').forEach(t=>t.classList.remove('active'));
+  btn.classList.add('active');
+  document.getElementById('auth-login').style.display = mode==='login'?'block':'none';
+  document.getElementById('auth-signup').style.display = mode==='signup'?'block':'none';
+}
+
+function selectRole(mode, role){
+  if(mode==='login'){
+    loginSelectedRole = role;
+    document.getElementById('loginRoleAdmin').classList.toggle('active', role==='Admin');
+    document.getElementById('loginRoleUser').classList.toggle('active', role==='User');
+  } else {
+    signupSelectedRole = role;
+    document.getElementById('signupRoleAdmin').classList.toggle('active', role==='Admin');
+    document.getElementById('signupRoleUser').classList.toggle('active', role==='User');
+  }
+}
+
+async function doLogin(){
+  const username = document.getElementById('loginUser').value.trim();
+  const password = document.getElementById('loginPass').value;
+  if(!username||!password){ showToast('Enter all fields','error'); return; }
+  const data = await api('/api/login',{
+    method:'POST',
+    body: JSON.stringify({username, password, role: loginSelectedRole})
+  });
+  if(data.error){ showToast(data.error,'error'); return; }
+  showToast(`Welcome, ${data.username}!`);
+  onLoginSuccess(data);
+}
+
+async function doSignup(){
+  const username = document.getElementById('signupUser').value.trim();
+  const password = document.getElementById('signupPass').value;
+  if(!username||!password){ showToast('Enter all fields','error'); return; }
+  const data = await api('/api/signup',{
+    method:'POST',
+    body: JSON.stringify({username, password, role: signupSelectedRole})
+  });
+  if(data.error){ showToast(data.error,'error'); return; }
+  showToast('Account created! Please login.');
+  switchAuthMode('login', document.querySelector('.auth-tab'));
+}
+
+function onLoginSuccess(data){
+  currentRole = data.role;
+  document.getElementById('navbar').style.display='flex';
+  document.getElementById('navUsername').textContent = data.username;
+  const roleTag = document.getElementById('navRoleTag');
+  roleTag.textContent = data.role.toUpperCase();
+  roleTag.className = 'role-tag ' + (data.role==='Admin'?'role-admin':'role-user');
+
+  if(data.role === 'Admin'){
+    showPage('admin-dashboard');
+    loadAdminStats();
+    loadAdminHistory();
+  } else {
+    showPage('user-dashboard');
+    loadHistory();
+  }
+}
+
+async function doLogout(){
+  await api('/api/logout',{method:'POST'});
+  document.getElementById('navbar').style.display='none';
+  showPage('auth-page');
+  document.getElementById('loginUser').value='';
+  document.getElementById('loginPass').value='';
+}
+
+/* ── File handling ── */
+function handleDrop(e){
+  e.preventDefault();
+  document.getElementById('uploadZone').classList.remove('drag');
+  const file = e.dataTransfer.files[0];
+  if(file) processAudio(file);
+}
+
+function handleFile(e){
+  if(e.target.files[0]) processAudio(e.target.files[0]);
+}
+
+async function processAudio(file){
+  if(!file.name.endsWith('.wav')){
+    showToast('Please upload a .wav file','error'); return;
+  }
+  const zone = document.getElementById('uploadZone');
+  zone.innerHTML = `<span class="upload-icon">⏳</span><div class="upload-title">Analysing: ${file.name}</div><div class="upload-sub"><span class="spinner"></span> Running WavLM + HistGB inference…</div>`;
+
+  const formData = new FormData();
+  formData.append('audio', file);
+  const res = await fetch('/api/predict',{method:'POST',body:formData,credentials:'include'});
+  const data = await res.json();
+
+  zone.innerHTML = `<span class="upload-icon">🎵</span><div class="upload-title">Drop motor audio here</div><div class="upload-sub">Click to browse or drag & drop your .wav file</div><div class="upload-formats"><span class="format-tag">WAV</span><span class="format-tag">16kHz</span><span class="format-tag">MONO</span></div>`;
+
+  if(data.error){ showToast(data.error,'error'); return; }
+  displayResult(data);
+  loadHistory();
+}
+
+function displayResult(data){
+  const box = document.getElementById('resultBox');
+  box.classList.add('show');
+
+  const label = data.prediction;
+  const conf  = data.confidence;
+  const isNormal = label.toLowerCase().includes('normal');
+  const isWarning= conf < 75;
+
+  const el = document.getElementById('resultLabel');
+  el.textContent = label;
+  el.className = 'result-fault ' + (isNormal?'normal':isWarning?'warning':'fault');
+
+  document.getElementById('resultTime').textContent = new Date(data.timestamp).toLocaleString();
+
+  // Confidence ring
+  const circ = 2*Math.PI*36;
+  const offset = circ - (conf/100)*circ;
+  const ring = document.getElementById('confRing');
+  ring.style.strokeDashoffset = offset;
+  ring.style.stroke = isNormal?'var(--success)':isWarning?'var(--warning)':'var(--accent3)';
+  document.getElementById('confText').textContent = conf.toFixed(0)+'%';
+
+  // Waveform
+  if(data.waveform && data.waveform.length){
+    drawWaveform(data.waveform);
+  }
+
+  // Class probabilities
+  const probList = document.getElementById('probList');
+  probList.innerHTML = '<div style="font-size:11px;color:var(--muted);font-family:var(--font-mono);letter-spacing:2px;margin-bottom:10px;">CLASS PROBABILITIES</div>';
+  const sorted = Object.entries(data.class_probs).sort((a,b)=>b[1]-a[1]);
+  sorted.forEach(([cls, prob])=>{
+    const div = document.createElement('div');
+    div.className='prob-item';
+    div.innerHTML=`<div class="prob-name">${cls}</div>
+      <div class="prob-bar-wrap">
+        <div class="prob-bar"><div class="prob-bar-fill" style="width:0%" data-target="${prob.toFixed(1)}"></div></div>
+        <div class="prob-val">${prob.toFixed(1)}%</div>
+      </div>`;
+    probList.appendChild(div);
+  });
+  setTimeout(()=>{
+    document.querySelectorAll('.prob-bar-fill').forEach(b=>{
+      b.style.width = b.dataset.target+'%';
+    });
+  },50);
+
+  // Stats
+  updateUserStats();
+}
+
+function drawWaveform(samples){
+  const canvas = document.getElementById('waveformCanvas');
+  const ctx = canvas.getContext('2d');
+  canvas.width = canvas.offsetWidth * window.devicePixelRatio;
+  canvas.height = canvas.offsetHeight * window.devicePixelRatio;
+  ctx.scale(window.devicePixelRatio, window.devicePixelRatio);
+
+  const W = canvas.offsetWidth, H = canvas.offsetHeight;
+  const mid = H/2;
+  const step = W / samples.length;
+
+  ctx.clearRect(0,0,W,H);
+  const grad = ctx.createLinearGradient(0,0,W,0);
+  grad.addColorStop(0,'#00d4ff');
+  grad.addColorStop(0.5,'#39ff14');
+  grad.addColorStop(1,'#ff6b35');
+
+  ctx.beginPath();
+  ctx.strokeStyle = grad;
+  ctx.lineWidth = 1.5;
+  samples.forEach((v,i)=>{
+    const x = i*step;
+    const y = mid - v*mid*0.8;
+    i===0?ctx.moveTo(x,y):ctx.lineTo(x,y);
+  });
+  ctx.stroke();
+}
+
+/* ── History ── */
+async function loadHistory(){
+  const data = await api('/api/history');
+  const tbody = document.getElementById('historyBody');
+  if(!data.length){
+    tbody.innerHTML='<tr><td colspan="4" style="text-align:center;color:var(--muted);padding:24px;">No analyses yet</td></tr>';
+    return;
+  }
+  tbody.innerHTML = data.reverse().map(h=>{
+    const isNormal = h.prediction.toLowerCase().includes('normal');
+    const badge = isNormal?'badge-normal':'badge-fault';
+    const ts = new Date(h.timestamp).toLocaleTimeString();
+    return `<tr>
+      <td style="font-family:var(--font-mono);font-size:11px;">${h.filename}</td>
+      <td><span class="badge ${badge}">${h.prediction}</span></td>
+      <td style="color:var(--accent);font-family:var(--font-mono);">${h.confidence}%</td>
+      <td style="color:var(--muted);font-size:11px;">${ts}</td>
+    </tr>`;
+  }).join('');
+  updateUserStats();
+}
+
+function updateUserStats(){
+  fetch('/api/history',{credentials:'include'}).then(r=>r.json()).then(data=>{
+    document.getElementById('statTotal').textContent = data.length;
+    document.getElementById('statFaults').textContent = data.filter(d=>!d.prediction.toLowerCase().includes('normal')).length;
+    document.getElementById('statNormal').textContent = data.filter(d=>d.prediction.toLowerCase().includes('normal')).length;
+  });
+}
+
+/* ── Admin ── */
+async function loadAdminStats(){
+  const data = await api('/api/admin/stats');
+  document.getElementById('adminStatUsers').textContent = data.total_users;
+  document.getElementById('adminStatPreds').textContent = data.total_predictions;
+  document.getElementById('adminStatModels').textContent = data.trained_models.length+'/3';
+}
+
+async function loadAdminHistory(){
+  const data = await api('/api/history');
+  const tbody = document.getElementById('adminHistoryBody');
+  if(!Array.isArray(data)||!data.length){
+    tbody.innerHTML='<tr><td colspan="5" style="text-align:center;color:var(--muted);padding:24px;">No predictions yet</td></tr>';
+    return;
+  }
+  tbody.innerHTML = data.reverse().map(h=>{
+    const isNormal = h.prediction.toLowerCase().includes('normal');
+    const badge = isNormal?'badge-normal':'badge-fault';
+    const ts = new Date(h.timestamp).toLocaleString();
+    return `<tr>
+      <td style="color:var(--accent);font-family:var(--font-mono);font-size:11px;">${h.user}</td>
+      <td style="font-size:11px;font-family:var(--font-mono);">${h.filename}</td>
+      <td><span class="badge ${badge}">${h.prediction}</span></td>
+      <td style="color:var(--accent3);font-family:var(--font-mono);">${h.confidence}%</td>
+      <td style="color:var(--muted);font-size:11px;">${ts}</td>
+    </tr>`;
+  }).join('');
+}
+
+async function uploadDataset(e){
+  const files = e.target.files;
+  const formData = new FormData();
+  for(const f of files) formData.append('files', f);
+  const res = await fetch('/api/admin/upload-dataset',{method:'POST',body:formData,credentials:'include'});
+  const data = await res.json();
+  const info = document.getElementById('datasetInfo');
+  info.style.display='block';
+  info.innerHTML=`
+    <div style="background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:16px;">
+      <div style="color:var(--success);font-family:var(--font-mono);font-size:12px;margin-bottom:8px;">✓ ${data.message}</div>
+      <div style="font-size:13px;color:var(--muted);">Total files: <span style="color:var(--text)">${data.total_files}</span></div>
+      <div style="font-size:13px;color:var(--muted);margin-top:4px;">Classes: ${data.classes.map(c=>`<span style="color:var(--accent);font-family:var(--font-mono);">${c}</span>`).join(', ')}</div>
+    </div>`;
+  showToast('Dataset uploaded successfully');
+}
+
+async function trainModel(modelType){
+  const btn = document.getElementById('btn'+modelType);
+  const card = document.getElementById('card'+modelType);
+  btn.disabled=true; btn.innerHTML='<span class="spinner"></span>';
+  card.classList.add('training');
+
+  const data = await api('/api/admin/train',{
+    method:'POST',
+    body: JSON.stringify({model:modelType})
+  });
+
+  btn.disabled=false; btn.textContent='RETRAIN';
+  card.classList.remove('training'); card.classList.add('trained');
+
+  const accEl = document.getElementById('acc'+modelType);
+  if(accEl) accEl.textContent = data.metrics.accuracy.toFixed(1)+'%';
+
+  // Show metrics
+  const panel = document.getElementById('metricsPanel');
+  panel.style.display='block';
+  document.getElementById('metricsPanelTitle').textContent = `📈 ${data.model} Metrics`;
+  const grid = document.getElementById('metricsGrid');
+  const m = data.metrics;
+  grid.innerHTML = ['Accuracy','Precision','Recall','F1-Score'].map((name,i)=>{
+    const val = [m.accuracy,m.precision,m.recall,m.f1][i];
+    const circ = 2*Math.PI*30;
+    const off = circ-(val/100)*circ;
+    const colors=['var(--accent)','var(--accent3)','var(--accent2)','var(--success)'];
+    return `<div class="metric-ring">
+      <svg class="ring-svg" width="80" height="80" viewBox="0 0 80 80">
+        <circle class="ring-track" cx="40" cy="40" r="30"/>
+        <circle class="ring-fill" cx="40" cy="40" r="30"
+          stroke="${colors[i]}"
+          stroke-dasharray="${circ}" stroke-dashoffset="${off}"/>
+        <text x="40" y="40" class="ring-label" fill="var(--text)" font-family="'Bebas Neue'" font-size="14">${val.toFixed(1)}%</text>
+      </svg>
+      <div class="ring-sub">${name.toUpperCase()}</div>
+    </div>`;
+  }).join('');
+
+  showToast(`${modelType} trained — Accuracy: ${m.accuracy.toFixed(1)}%`);
+  loadAdminStats();
+}
+
+/* ── Chat ── */
+async function sendChat(){
+  const input = document.getElementById('chatInput');
+  const q = input.value.trim();
+  if(!q) return;
+  input.value='';
+  appendChat('chatMessages', q, 'user');
+  const data = await api('/api/ask',{method:'POST',body:JSON.stringify({question:q})});
+  appendChat('chatMessages', data.answer||'Sorry, I could not find an answer.', 'bot');
+}
+
+async function sendAdminChat(){
+  const input = document.getElementById('adminChatInput');
+  const q = input.value.trim();
+  if(!q) return;
+  input.value='';
+  appendChat('adminChatMessages', q, 'user');
+  const data = await api('/api/ask',{method:'POST',body:JSON.stringify({question:q})});
+  appendChat('adminChatMessages', data.answer||'Sorry, I could not find an answer.', 'bot');
+}
+
+function quickChat(q){
+  document.getElementById('chatInput').value = q;
+  sendChat();
+}
+
+function appendChat(containerId, msg, type){
+  const container = document.getElementById(containerId);
+  const div = document.createElement('div');
+  div.className = 'chat-msg '+(type==='bot'?'bot':'user');
+  div.innerHTML = `
+    <div class="chat-avatar ${type==='bot'?'bot':'user-av'}">${type==='bot'?'🤖':'👤'}</div>
+    <div class="chat-bubble">${msg}</div>`;
+  container.appendChild(div);
+  container.scrollTop = container.scrollHeight;
+}
+
+/* ── Init ── */
+(async ()=>{
+  const data = await api('/api/me');
+  if(!data.error){
+    onLoginSuccess(data);
+  }
+})();
+</script>
+</body>
+</html>
